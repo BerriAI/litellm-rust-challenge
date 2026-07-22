@@ -1,0 +1,16 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo build --release
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: Smoke test
+        run: |
+          cargo run --release --bin verify -- --router-bin target/release/router --mock-bin target/release/mock-upstream --requests 8
