@@ -18,6 +18,7 @@ use std::{
     },
     time::Duration,
 };
+use tokio::sync::RwLock;
 
 #[derive(Parser)]
 struct Args {
@@ -40,7 +41,7 @@ struct Profile {
 }
 #[derive(Clone)]
 struct App {
-    profile: Profile,
+    profile: Arc<RwLock<Profile>>,
     name: String,
     requests: Arc<AtomicUsize>,
 }
@@ -53,8 +54,9 @@ async fn main() -> anyhow::Result<()> {
         .route("/v1/messages", post(messages))
         .route("/stats", get(stats))
         .route("/stats/reset", post(reset_stats))
+        .route("/admin/profile", post(update_profile))
         .with_state(App {
-            profile,
+            profile: Arc::new(RwLock::new(profile)),
             name: args.name,
             requests: Arc::new(AtomicUsize::new(0)),
         });
@@ -67,7 +69,8 @@ async fn main() -> anyhow::Result<()> {
 }
 async fn messages(State(app): State<App>, body: Bytes) -> Response {
     app.requests.fetch_add(1, Ordering::Relaxed);
-    let App { profile, name, .. } = app;
+    let name = app.name;
+    let profile = app.profile.read().await.clone();
     if rand::rng().random::<f64>() < profile.error_rate {
         return (StatusCode::SERVICE_UNAVAILABLE, "injected upstream failure").into_response();
     }
@@ -157,5 +160,10 @@ async fn stats(State(app): State<App>) -> Json<serde_json::Value> {
 
 async fn reset_stats(State(app): State<App>) -> StatusCode {
     app.requests.store(0, Ordering::Relaxed);
+    StatusCode::NO_CONTENT
+}
+
+async fn update_profile(State(app): State<App>, Json(profile): Json<Profile>) -> StatusCode {
+    *app.profile.write().await = profile;
     StatusCode::NO_CONTENT
 }

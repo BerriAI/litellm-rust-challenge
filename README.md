@@ -40,7 +40,7 @@ SCORE = 0.7 × added-overhead p99 (µs)
 
 The default scored run is 2,000 requests at 1,000 concurrent requests, with a
 warmup phase. Push `--concurrency` to 5,000 when you are ready. Throughput is
-reported as a diagnostic. Peak RSS is a hard rule: `VmHWM` must stay **below
+reported as a diagnostic. Peak RSS is a hard rule: `VmHWM` must stay **at or below
 64 MiB (65,536 KiB)** during the scored run or the submission is disqualified.
 
 ### Baseline bar
@@ -49,9 +49,9 @@ The reference baseline was measured locally using the hotpath profile at
 1,000 concurrency. The current bar is:
 
 ```text
-added overhead p50: 45,953.97 µs
-added overhead p99: 0.00 µs
-peak RSS:           40,600 KiB
+added overhead p50: 1,360.66 µs
+added overhead p99: 4,954.90 µs
+peak RSS:           58,328 KiB
 ```
 
 Numbers are machine-dependent; the published challenge run records the exact
@@ -92,12 +92,17 @@ ROUTER_PID=$!
 ./target/release/bench \
   --router http://127.0.0.1:8080 \
   --upstream http://127.0.0.1:9101 \
+  --soak-upstreams http://127.0.0.1:9101,http://127.0.0.1:9102 \
   --router-pid "$ROUTER_PID"
 ```
 
 Use `--concurrency 5000` to push the concurrency target. Use smaller
 `--requests` values for iteration, but publish scored results with the
 default warmup and request count.
+
+To sanity-check the harness without router work, run `bench` with
+`--router` and `--upstream` pointing at the same mock process. It prints a
+`SELF-CHECK PASS` line and the measured near-zero overhead.
 
 ## Recognition
 

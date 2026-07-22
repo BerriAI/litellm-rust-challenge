@@ -1,4 +1,4 @@
 [
-  {"name":"primary","base_url":"http://127.0.0.1:9101","api_key":"test-key","model":"claude-3-5-sonnet","aliases":["claude-sonnet"],"weight":3,"rpm":600},
-  {"name":"secondary","base_url":"http://127.0.0.1:9102","api_key":"test-key","model":"claude-3-5-sonnet","aliases":["claude-sonnet"],"weight":1,"rpm":600}
+  {"name":"primary","base_url":"http://127.0.0.1:9101","api_key":"test-key","model":"claude-3-5-sonnet","aliases":["claude-sonnet"],"weight":3,"rpm":10000},
+  {"name":"secondary","base_url":"http://127.0.0.1:9102","api_key":"test-key","model":"claude-3-5-sonnet","aliases":["claude-sonnet"],"weight":1,"rpm":10000}
 ]

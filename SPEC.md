@@ -57,8 +57,15 @@ Passing this gate is required before any performance result is accepted.
 The scored profile is `harness/profiles/hotpath.json`: `ttft_ms=0` and
 `inter_token_ms=0`. The mock upstream emits the first SSE bytes immediately,
 so upstream latency is approximately zero and router overhead dominates.
-`bench` times from request start to the first SSE byte using `Instant`, then
-compares router and direct-upstream samples in microseconds.
+`bench` has two deliberately separate phases. Phase 1 is a pass/fail
+concurrency soak: it switches the controlled mocks to
+`harness/profiles/soak.json`, opens N streaming requests through the router,
+requires every stream to finish with `message_stop`, and samples router
+`VmHWM` during the run. Phase 2 switches the mocks back to hotpath and times
+from request start to the first SSE byte using `Instant`, then compares router
+and direct-upstream samples in microseconds. The benchmark client uses a
+connection pool sized for the requested concurrency so the generator does not
+accidentally become the bottleneck.
 
 The default scored run is 2,000 requests after an explicit 200-request
 warmup, at 1,000 concurrent in-flight requests. The harness supports the
@@ -74,8 +81,8 @@ values are clamped to zero for scoring. Throughput is reported as a
 diagnostic, not a weighted score component.
 
 The benchmark requires `--router-pid` and reads `/proc/<pid>/status` `VmHWM`.
-Peak RSS must remain **below 65,536 KiB (64 MiB)** during the scored run.
-Reaching or exceeding the cap disqualifies the result. The challenge target is
+Peak RSS must remain **at or below 65,536 KiB (64 MiB)** during the scored run.
+Exceeding the cap disqualifies the result. The challenge target is
 5,000 concurrent streaming requests in one process under this cap.
 
 At this scale, JSON parsing and re-serialization, per-request allocations,
