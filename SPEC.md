@@ -67,9 +67,10 @@ and direct-upstream samples in microseconds. The benchmark client uses a
 connection pool sized for the requested concurrency so the generator does not
 accidentally become the bottleneck.
 
-The default scored run is 2,000 requests after an explicit 200-request
-warmup, at 1,000 concurrent in-flight requests. The harness supports the
-5,000-concurrency target with `--concurrency 5000`. The primary score is:
+The default scored run is 5,000 requests after an explicit 500-request
+warmup, at 32 concurrent in-flight requests, following a 1,000-stream soak.
+The harness supports the 5,000-concurrency target with
+`--soak-concurrency 5000`. The primary score is:
 
 ```text
 SCORE = 0.7 × added-overhead p99 (µs) + 0.3 × added-overhead p50 (µs)

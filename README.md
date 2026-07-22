@@ -38,15 +38,16 @@ SCORE = 0.7 × added-overhead p99 (µs)
       + 0.3 × added-overhead p50 (µs)
 ```
 
-The default scored run is 2,000 requests at 1,000 concurrent requests, with a
-warmup phase. Push `--concurrency` to 5,000 when you are ready. Throughput is
-reported as a diagnostic. Peak RSS is a hard rule: `VmHWM` must stay **at or below
+The default scored run is 5,000 requests at 32 concurrent requests, with a
+500-request warmup, after a 1,000-stream concurrency soak. Push
+`--soak-concurrency` to 5,000 when you are ready. Throughput is reported as a
+diagnostic. Peak RSS is a hard rule: `VmHWM` must stay **at or below
 64 MiB (65,536 KiB)** during the scored run or the submission is disqualified.
 
 ### Baseline bar
 
 The reference baseline was measured locally using the hotpath profile at
-1,000 concurrency. The current bar is:
+32 latency concurrency after a 1,000-stream soak. The current bar is:
 
 ```text
 added overhead p50: 1,360.66 µs
