@@ -3,16 +3,21 @@
 ## Entrypoint
 
 A submission is one Cargo crate with a release binary named `router`. The
-binary must accept `router --config deployments.json --port <p>`, listen on
-localhost, and remain a single process. Any Rust crate is allowed; external
-processes and services are not.
+binary must accept:
+
+```text
+router --config deployments.json --port <p>
+```
+
+It listens on localhost and remains a single process. Any Rust crate is
+allowed, but external processes and services are not.
 
 ## HTTP contract
 
 Implement `POST /v1/messages`. Accept and forward Anthropic Messages API JSON,
 including `model`, `messages`, `max_tokens`, and `stream`. Return compatible
-JSON for non-streaming requests and `text/event-stream` for streaming requests.
-Streaming must preserve every SSE event and ordering, including
+JSON for non-streaming requests and `text/event-stream` for streaming
+requests. Streaming must preserve every SSE event and ordering, including
 `message_start`, `content_block_start`, `content_block_delta`, `message_delta`,
 and `message_stop`, plus unknown future event types. Do not buffer the complete
 response before the first event.
@@ -31,16 +36,49 @@ The config is an array such as:
 aliases. Required behavior is weighted load balancing; per-deployment RPM
 limiting with rejection or retry on another deployment; failover after 5xx or
 timeout to another eligible deployment; and cooldown after two consecutive
-failures for 10 seconds. Success resets the failure counter. A final 4xx is not
-retryable.
+failures for 10 seconds. Success resets the failure counter. A final 4xx is
+not retryable.
 
-## Performance and gate
+## Correctness gate
 
-The harness can sustain 5,000 concurrent in-flight streaming requests and
-injects TTFT delay, inter-token delay, jitter, failures, and timeouts. Avoid
-response buffering and unnecessary hot-path allocations. Peak RSS is measured
-from `/proc/<pid>/status` (`VmHWM`).
+The harness owns controlled mock deployments for the gate and checks:
 
-Before performance scoring, the harness checks streaming fidelity, weighted
-distribution within a chi-square-style tolerance, RPM enforcement, failover,
-and cooldown behavior. Failing the gate means no score.
+* streaming fidelity for all required Anthropic SSE event types;
+* valid non-streaming Anthropic JSON;
+* weighted distribution within a stated tolerance;
+* per-deployment RPM enforcement and spillover;
+* failover from an always-failing deployment; and
+* cooldown suppression followed by recovery after the cooldown window.
+
+Passing this gate is required before any performance result is accepted.
+
+## Hot-path performance run
+
+The scored profile is `harness/profiles/hotpath.json`: `ttft_ms=0` and
+`inter_token_ms=0`. The mock upstream emits the first SSE bytes immediately,
+so upstream latency is approximately zero and router overhead dominates.
+`bench` times from request start to the first SSE byte using `Instant`, then
+compares router and direct-upstream samples in microseconds.
+
+The default scored run is 2,000 requests after an explicit 200-request
+warmup, at 1,000 concurrent in-flight requests. The harness supports the
+5,000-concurrency target with `--concurrency 5000`. The primary score is:
+
+```text
+SCORE = 0.7 × added-overhead p99 (µs) + 0.3 × added-overhead p50 (µs)
+```
+
+Lower is better. Added overhead is computed by subtracting direct-upstream
+percentiles from the corresponding router percentiles; negative overhead
+values are clamped to zero for scoring. Throughput is reported as a
+diagnostic, not a weighted score component.
+
+The benchmark requires `--router-pid` and reads `/proc/<pid>/status` `VmHWM`.
+Peak RSS must remain **below 65,536 KiB (64 MiB)** during the scored run.
+Reaching or exceeding the cap disqualifies the result. The challenge target is
+5,000 concurrent streaming requests in one process under this cap.
+
+At this scale, JSON parsing and re-serialization, per-request allocations,
+lock contention, connection setup, and buffering are all fair game for the
+benchmark to expose. Implementations may use any safe Rust design, but may
+not call external processes or services.

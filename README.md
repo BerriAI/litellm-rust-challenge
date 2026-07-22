@@ -1,62 +1,109 @@
-# LiteLLM Rust Challenge
+# LiteLLM Rust Challenge: the hot path is the game
 
-Build the fastest Rust AI routing SDK/gateway for Anthropic's `/v1/messages`
-API. The winner is not the most featureful proxy: it is the implementation
-that keeps time-to-first-token low while routing around realistic failures at
-high concurrency.
+The upstream responds in ~0 ms. **Every microsecond in the report is YOUR
+code.** Build a Rust router for Anthropic's `/v1/messages`, put it under load,
+and see how close you can get to direct-to-upstream latency:
 
-## The challenge
+**5,000 concurrent streams. 64 MiB of memory. One binary.**
 
-Submit a standalone Rust binary named `router`. It accepts an Anthropic
-Messages request, chooses among configured upstream deployments, and returns a
-correct streaming or non-streaming Anthropic response. The harness injects
-slow, failing, and jittery upstreams and can drive up to 5,000 concurrent
-streams. See [SPEC.md](SPEC.md) for the contract.
+This is a recruiting challenge for engineers who enjoy making the fast path
+faster. At this latency scale, JSON re-serialization, a per-request allocation,
+one contended lock, or buffering one SSE frame is visible in the score. The
+winning ideas may involve byte-splicing SSE passthrough, aggressively reused
+connections, allocation-free routing state, or something nobody has tried
+yet. Those are hints, not a solution.
 
-Prizes and public recognition will be announced here. We expect to publish
-leaderboard results, interesting implementation write-ups, and selected
-solutions.
+## What you build
 
-## How to enter
+Submit a standalone Rust binary named `router` that implements the functional
+contract in [SPEC.md](SPEC.md). It routes Anthropic Messages requests across
+configured deployments, handles streaming and non-streaming responses, and
+survives the correctness gate's failures and rate limits.
+
+The `baseline/` crate is intentionally straightforward. It is the bar to
+beat, not a tuned implementation.
+
+## The game
+
+Correctness gates performance. Once a submission passes the gate, the scored
+run uses `harness/profiles/hotpath.json`: zero configured TTFT and zero
+configured inter-token delay. The harness measures the time from request start
+to the first SSE byte, compares router requests with direct upstream requests,
+and reports **added overhead in microseconds** at high concurrency.
+
+The primary score is lower-is-better:
+
+```text
+SCORE = 0.7 × added-overhead p99 (µs)
+      + 0.3 × added-overhead p50 (µs)
+```
+
+The default scored run is 2,000 requests at 1,000 concurrent requests, with a
+warmup phase. Push `--concurrency` to 5,000 when you are ready. Throughput is
+reported as a diagnostic. Peak RSS is a hard rule: `VmHWM` must stay **below
+64 MiB (65,536 KiB)** during the scored run or the submission is disqualified.
+
+### Baseline bar
+
+The reference baseline was measured locally using the hotpath profile at
+1,000 concurrency. The current bar is:
+
+```text
+added overhead p50: 45,953.97 µs
+added overhead p99: 0.00 µs
+peak RSS:           40,600 KiB
+```
+
+Numbers are machine-dependent; the published challenge run records the exact
+command and environment alongside the result.
+
+## Enter
 
 1. Fork this repository.
-2. Put your own Cargo crate in `submissions/<github-handle>/`.
-3. Ensure `cargo build --release --manifest-path submissions/<github-handle>/Cargo.toml`
-   produces a binary called `router`.
-4. Open a PR against this repository. Do not include credentials or generated
-   build artifacts.
+2. Create your own Cargo crate in `submissions/<github-handle>/`.
+3. Make `cargo build --release --manifest-path submissions/<github-handle>/Cargo.toml`
+   produce a binary named `router`.
+4. Add a required `WRITEUP.md` in that directory. Explain your design and
+   include profiling evidence: a flamegraph, `perf` output, or equivalent.
+5. Open a PR. Do not commit credentials, `target/`, or generated artifacts.
 
-The reference implementation in `baseline/` is a deliberately simple bar to
-beat, not a performance-optimized solution.
+The number matters. So does the write-up: thoughtful performance evidence and
+clear engineering tradeoffs matter for recognition and recruiting, not just
+having the smallest number on one machine.
 
-## Scoring
-
-Only submissions that pass the correctness gate are scored:
-
-* **TTFT: 50%** — streaming time-to-first-token, with emphasis on p50 and p99.
-* **Added overhead: 30%** — latency added by the router compared with direct
-  upstream requests.
-* **Peak RSS: 20%** — peak resident memory while under load.
-
-The harness reports throughput and all component measurements alongside a
-weighted `SCORE`. Lower latency, overhead, and memory are better; higher
-throughput is used as a diagnostic and tie-breaker.
-
-## Quickstart
+## Run it
 
 ```bash
 cargo build --release
-./target/release/verify --router-bin target/release/router --mock-bin target/release/mock-upstream --profile harness/profiles/default.json
-./target/release/mock-upstream --port 9101 --profile harness/profiles/default.json --name primary &
-./target/release/mock-upstream --port 9102 --profile harness/profiles/default.json --name secondary &
+
+# Correctness gate: owns its mock upstreams, temporary configs, and baseline.
+./target/release/verify \
+  --router-bin target/release/router \
+  --mock-bin target/release/mock-upstream \
+  --profile harness/profiles/default.json
+
+# Scored baseline run (the hotpath profile is the default for bench).
+./target/release/mock-upstream --port 9101 \
+  --profile harness/profiles/hotpath.json --name primary &
+./target/release/mock-upstream --port 9102 \
+  --profile harness/profiles/hotpath.json --name secondary &
 ./target/release/router --config baseline/deployments.json --port 8080 &
 ROUTER_PID=$!
-./target/release/bench --router http://127.0.0.1:8080 --upstream http://127.0.0.1:9101 --router-pid "$ROUTER_PID" --requests 200
+./target/release/bench \
+  --router http://127.0.0.1:8080 \
+  --upstream http://127.0.0.1:9101 \
+  --router-pid "$ROUTER_PID"
 ```
 
-The benchmark can sample a router process's high-water RSS when given
-`--router-pid`. A short CI smoke test uses reduced concurrency and request
-counts.
+Use `--concurrency 5000` to push the concurrency target. Use smaller
+`--requests` values for iteration, but publish scored results with the
+default warmup and request count.
+
+## Recognition
+
+Prizes and public recognition are placeholders until the event details are
+finalized. We plan to highlight the fastest implementations and the most
+interesting write-ups.
 
 See [SPEC.md](SPEC.md), [submissions/README.md](submissions/README.md), and
 [LICENSE](LICENSE).
