@@ -1,0 +1,19 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --check
+      - run: cargo build --release
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: Smoke test
+        run: |
+          cargo run --release --bin mock-upstream -- --port 9101 --profile harness/profiles/default.json &
+          cargo run --release -p baseline --bin router -- --config baseline/deployments.json --port 8080 &
+          sleep 2
+          cargo run --release --bin verify -- --router http://127.0.0.1:8080 --requests 4
