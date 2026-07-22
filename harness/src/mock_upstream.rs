@@ -2,15 +2,22 @@ use axum::{
     body::{Body, Bytes},
     extract::State,
     http::{header, StatusCode},
-    response::{IntoResponse, Response},
-    routing::post,
+    response::{IntoResponse, Json, Response},
+    routing::{get, post},
     Router,
 };
 use clap::Parser;
 use futures_util::stream;
 use rand::Rng;
 use serde::Deserialize;
-use std::{path::PathBuf, time::Duration};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 #[derive(Parser)]
 struct Args {
@@ -32,7 +39,11 @@ struct Profile {
     timeout_ms: Option<u64>,
 }
 #[derive(Clone)]
-struct App(Profile, String);
+struct App {
+    profile: Profile,
+    name: String,
+    requests: Arc<AtomicUsize>,
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -40,7 +51,13 @@ async fn main() -> anyhow::Result<()> {
     let profile: Profile = serde_json::from_slice(&tokio::fs::read(args.profile).await?)?;
     let app = Router::new()
         .route("/v1/messages", post(messages))
-        .with_state(App(profile, args.name));
+        .route("/stats", get(stats))
+        .route("/stats/reset", post(reset_stats))
+        .with_state(App {
+            profile,
+            name: args.name,
+            requests: Arc::new(AtomicUsize::new(0)),
+        });
     axum::serve(
         tokio::net::TcpListener::bind(("127.0.0.1", args.port)).await?,
         app,
@@ -48,10 +65,16 @@ async fn main() -> anyhow::Result<()> {
     .await?;
     Ok(())
 }
-async fn messages(State(App(profile, name)): State<App>, _body: Bytes) -> Response {
+async fn messages(State(app): State<App>, body: Bytes) -> Response {
+    app.requests.fetch_add(1, Ordering::Relaxed);
+    let App { profile, name, .. } = app;
     if rand::rng().random::<f64>() < profile.error_rate {
         return (StatusCode::SERVICE_UNAVAILABLE, "injected upstream failure").into_response();
     }
+    let streaming = serde_json::from_slice::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|value| value.get("stream").and_then(serde_json::Value::as_bool))
+        .unwrap_or(false);
     let jitter = |max: u64| {
         if max == 0 {
             0
@@ -63,6 +86,23 @@ async fn messages(State(App(profile, name)): State<App>, _body: Bytes) -> Respon
         profile.ttft_ms + jitter(profile.jitter_ms),
     ))
     .await;
+    if !streaming {
+        let body = serde_json::json!({
+            "id": format!("msg_{name}"),
+            "type": "message",
+            "role": "assistant",
+            "model": "claude-3-5-sonnet",
+            "content": [{"type": "text", "text": "mock response"}],
+            "stop_reason": "end_turn",
+            "stop_sequence": null,
+            "usage": {"input_tokens": 1, "output_tokens": 2}
+        });
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+    }
     let mut events = vec![
         format!("event: message_start\ndata: {{\"type\":\"message_start\",\"message\":{{\"id\":\"msg_{name}\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[],\"model\":\"claude-3-5-sonnet\",\"stop_reason\":null,\"usage\":{{\"input_tokens\":1,\"output_tokens\":0}}}}}}\n\n"),
         "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n".to_owned(),
@@ -106,4 +146,16 @@ async fn messages(State(App(profile, name)): State<App>, _body: Bytes) -> Respon
         .header(header::CACHE_CONTROL, "no-cache")
         .body(body)
         .unwrap()
+}
+
+async fn stats(State(app): State<App>) -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "name": app.name,
+        "requests": app.requests.load(Ordering::Relaxed)
+    }))
+}
+
+async fn reset_stats(State(app): State<App>) -> StatusCode {
+    app.requests.store(0, Ordering::Relaxed);
+    StatusCode::NO_CONTENT
 }

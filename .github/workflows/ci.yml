@@ -13,7 +13,4 @@ jobs:
       - run: cargo clippy --all-targets -- -D warnings
       - name: Smoke test
         run: |
-          cargo run --release --bin mock-upstream -- --port 9101 --profile harness/profiles/default.json &
-          cargo run --release -p baseline --bin router -- --config baseline/deployments.json --port 8080 &
-          sleep 2
-          cargo run --release --bin verify -- --router http://127.0.0.1:8080 --requests 4
+          cargo run --release --bin verify -- --router-bin target/release/router --mock-bin target/release/mock-upstream --requests 8

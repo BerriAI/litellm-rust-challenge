@@ -65,7 +65,7 @@ async fn main() -> Result<()> {
     direct_values.sort_by(f64::total_cmp);
     let ttft = percentile(&values);
     let direct_ttft = percentile(&direct_values);
-    let overhead = ttft.p50 - direct_ttft.p50;
+    let overhead = (ttft.p50 - direct_ttft.p50).max(0.0);
     let rss = args.router_pid.and_then(read_hwm);
     let score = (1000.0 / ttft.p50.max(1.0)) * 0.5
         + (100.0 / overhead.max(1.0)) * 0.3

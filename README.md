@@ -46,10 +46,12 @@ throughput is used as a diagnostic and tie-breaker.
 
 ```bash
 cargo build --release
-cargo run --release --bin mock-upstream -- --port 9101 --profile harness/profiles/default.json
-cargo run --release -p baseline --bin router -- --config baseline/deployments.json --port 8080
-cargo run --release --bin verify -- --router http://127.0.0.1:8080 --config harness/profiles/default.json
-cargo run --release --bin bench -- --router http://127.0.0.1:8080 --upstream http://127.0.0.1:9101 --requests 200
+./target/release/verify --router-bin target/release/router --mock-bin target/release/mock-upstream --profile harness/profiles/default.json
+./target/release/mock-upstream --port 9101 --profile harness/profiles/default.json --name primary &
+./target/release/mock-upstream --port 9102 --profile harness/profiles/default.json --name secondary &
+./target/release/router --config baseline/deployments.json --port 8080 &
+ROUTER_PID=$!
+./target/release/bench --router http://127.0.0.1:8080 --upstream http://127.0.0.1:9101 --router-pid "$ROUTER_PID" --requests 200
 ```
 
 The benchmark can sample a router process's high-water RSS when given
