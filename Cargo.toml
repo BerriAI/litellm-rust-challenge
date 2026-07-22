@@ -1,5 +1,5 @@
 [workspace]
-members = ["baseline", "harness"]
+members = ["baseline", "harness", "submissions/claude"]
 resolver = "2"
 
 [workspace.package]
