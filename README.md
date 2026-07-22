@@ -58,7 +58,7 @@ peak RSS:           58,328 KiB
 Numbers are machine-dependent; the published challenge run records the exact
 command and environment alongside the result.
 
-## Enter
+## How to submit
 
 1. Fork this repository.
 2. Create your own Cargo crate in `submissions/<github-handle>/`.
@@ -97,7 +97,7 @@ ROUTER_PID=$!
   --router-pid "$ROUTER_PID"
 ```
 
-Use `--concurrency 5000` to push the concurrency target. Use smaller
+Use `--soak-concurrency 5000` to push the concurrency target. Use smaller
 `--requests` values for iteration, but publish scored results with the
 default warmup and request count.
 
