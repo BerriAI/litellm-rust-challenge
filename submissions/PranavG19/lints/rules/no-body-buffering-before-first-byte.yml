@@ -1,0 +1,51 @@
+# ============================================================================
+# Rule:        no-body-buffering-before-first-byte
+# Invariant:   The relay writes the response head plus the first body bytes to
+#              the client immediately, then forwards each subsequent read as it
+#              arrives (a bounded, reused relay buffer). It must never drain the
+#              whole upstream body into a buffer before the first client write.
+#              Buffering the full body destroys time-to-first-byte for streaming
+#              (SSE) responses and inflates peak memory under concurrency.
+#
+#              (Re-pointed for the hand-rolled HTTP/1 stack: the buffering
+#              signature is no longer response.text()/.bytes()/bytes_stream(),
+#              there is no reqwest Response. It is now an AsyncReadExt
+#              read_to_end / read_to_string that collects the upstream body Vec
+#              before writing the head+first bytes.)
+#
+# Accepted:    Looping `up.read(rbuf).await` into a fixed buffer and writing each
+#              chunk (client.write_all(&rbuf[..n])) as it arrives.
+#              `read_response_head` reads only the HEAD, not the body, and is
+#              out of scope by name.
+#
+# Rejected:    up.read_to_end(&mut buf) / up.read_to_string(&mut buf) inside a
+#              response-relay function (relay_to_client / send_and_relay /
+#              forward), draining the whole body before the first write.
+#
+# Analysis     Matches the full-body read calls (read_to_end/read_to_string) by
+# limit:       method name, scoped to the relay functions. A manual accumulation
+#              loop (read + push into a growing Vec, then write once) that avoids
+#              those method names would not be caught structurally, and a buffer
+#              built in a differently named helper is out of scope.
+# ============================================================================
+id: no-body-buffering-before-first-byte
+language: rust
+severity: error
+message: >-
+  The upstream body is drained in full (read_to_end/read_to_string) before the
+  first byte is written to the client. This defeats streaming TTFT and inflates
+  memory. Splice the body through: loop up.read(rbuf) and client.write_all the
+  bytes as they arrive.
+note: >-
+  Write the head + first bytes immediately, then relay each up.read(rbuf) chunk
+  as it arrives. Never read_to_end the upstream body before the first write.
+rule:
+  any:
+    - pattern: $UP.read_to_end($$$)
+    - pattern: $UP.read_to_string($$$)
+  inside:
+    kind: function_item
+    stopBy: end
+    has:
+      field: name
+      regex: '^(relay_to_client|send_and_relay|forward)$'

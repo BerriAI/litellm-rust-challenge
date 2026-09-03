@@ -1,0 +1,6 @@
+/target
+
+# The repo-root .gitignore ignores Cargo.lock. This crate's lockfile is
+# deliberately committed: it is what makes the reference build reproducible
+# (and `--offline --locked`) inside the pinned bench image.
+!Cargo.lock

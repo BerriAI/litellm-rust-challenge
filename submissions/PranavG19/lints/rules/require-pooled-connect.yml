@@ -1,0 +1,61 @@
+# ============================================================================
+# Rule:        require-pooled-connect
+# Invariant:   Outbound upstream connections come from the per-deployment
+#              keep-alive pool. The ONLY place a fresh TCP connection is opened
+#              is the pool-acquire helper `connect_send_head`, which first tries
+#              a pooled `TcpStream` (state.pool_get) and only cold-connects on a
+#              miss. Opening a `TcpStream::connect` anywhere else on the hot path
+#              (per request, in the relay/dispatch fns) throws away connection
+#              reuse, the dominant cost of added TTFT under load.
+#
+#              (Re-pointed from the old reqwest era, where this checked that a
+#              single reqwest::Client was built in build_state. There is no
+#              reqwest::Client anymore; the shared resource is now the TcpStream
+#              pool, and the checkable signature is where connect() is called.)
+#
+#              The invariant is about the OUTBOUND direction. `src/proxy_tests.rs`
+#              also opens sockets, but they are INBOUND client connections to the
+#              router under test, which have nothing to do with the upstream pool.
+#              Those all go through one named helper, `connect_client`, which is
+#              listed as the second permitted site: naming an exact second
+#              location keeps the detector sharp on the production path, whereas
+#              exempting whole files or matching on a rewritten call syntax would
+#              blunt it.
+#
+# Accepted:    `TcpStream::connect(dep.addr)` inside `connect_send_head` (the
+#              pool-acquire helper, which reuses a pooled connection first);
+#              `TcpStream::connect(addr)` inside the test harness's
+#              `connect_client` (inbound, not an upstream connection at all);
+#              every other fn obtains its connection by calling one of those.
+#
+# Rejected:    `TcpStream::connect(...)` in any other function (e.g. a raw connect
+#              in send_and_relay / dispatch / relay_to_client that bypasses the
+#              pool, or an ad-hoc connect inlined into a test).
+#
+# Analysis     Scoping is by enclosing function NAME, not call graph, and it
+# limit:       guards *location* of the connect, not that pool_get was actually
+#              consulted first. A cold connect laundered through a differently
+#              named helper, or a second connect added inside connect_send_head
+#              itself, is out of scope. This matches the single-helper boundary
+#              the codebase uses (only connect_send_head ever cold-connects).
+# ============================================================================
+id: require-pooled-connect
+language: rust
+severity: error
+message: >-
+  A raw TcpStream::connect is opened outside the pool-acquire helper
+  (connect_send_head). Per-request cold connects bypass the keep-alive pool and
+  destroy connection reuse. Obtain the connection through connect_send_head,
+  which reuses a pooled TcpStream (state.pool_get) before cold-connecting.
+note: >-
+  Route all outbound connects through connect_send_head so a pooled keep-alive
+  connection is reused when available; never TcpStream::connect on the hot path.
+rule:
+  pattern: TcpStream::connect($$$)
+  not:
+    inside:
+      kind: function_item
+      stopBy: end
+      has:
+        field: name
+        regex: '^(connect_send_head|connect_client)$'

@@ -1,0 +1,44 @@
+### bin=/work/submissions/PranavG19/target/release/router conc=5000 warmup=200 requests=500 pid=3415
+PHASE 1 PASS: soak completed 5000 streams at 5000 concurrency; peak RSS 39536 KiB
+{
+  "phase1_soak_requests": 5000,
+  "phase1_soak_concurrency": 5000,
+  "phase1_complete": true,
+  "phase1_peak_rss_kb": 39536,
+  "phase2_requests": 500,
+  "phase2_concurrency": 32,
+  "warmup": 200,
+  "profile": "harness/profiles/hotpath.json",
+  "router_ttft_us": {
+    "p50": 1573.884,
+    "p95": 2638.324,
+    "p99": 3148.103
+  },
+  "direct_ttft_us": {
+    "p50": 2758.735,
+    "p95": 3845.029,
+    "p99": 4210.659000000001
+  },
+  "added_overhead_us": {
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0
+  },
+  "throughput_rps": 16421.671745889736,
+  "memory_cap_kb": 65536,
+  "disqualified": false,
+  "score_us": 0.0
+}
+
++------------------------+----------------+
+| metric                 | value          |
++------------------------+----------------+
+| phase-2 router p50/p99 µs | 1573.88/3148.10 |
+| phase-2 direct p50 µs      |        2758.74 |
+| overhead p50/p99 µs        |   0.00/  0.00 |
+| throughput req/s           |        16421.7 |
+| phase-1 peak RSS / cap KiB |  39536/ 65536 |
++------------------------+----------------+
+SCORE 0.00 µs (0.7*p99 + 0.3*p50)
+BENCH_EXIT=0
+VmHWM:	   39324 kB

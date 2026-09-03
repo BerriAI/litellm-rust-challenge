@@ -1,0 +1,51 @@
+# ============================================================================
+# Rule:        no-unwrap-on-request-path
+# Invariant:   The per-request serve/dispatch/relay path must never panic. A
+#              single bad upstream response or client input must not take the
+#              whole router process down; fallible operations recover or return
+#              an HTTP error. The shipped path uses `?`, `.ok()`,
+#              `.unwrap_or_default()`, and `.unwrap_or_else(PoisonError::…)`,
+#              never a bare unwrap/expect/panic.
+#
+#              (Re-pointed for the hand-rolled stack: the request-path boundary
+#              is now the async serve/dispatch/relay functions, not the old
+#              `messages`/`forward`. Startup, main/run/build_state/from_raw,
+#              may still unwrap: a bad config should fail fast at boot.)
+#
+# Accepted:    .ok() / .unwrap_or(x) / .unwrap_or_else(..) / .unwrap_or_default()
+#              ; the `?` operator ; anything inside startup or the httparse-test
+#              helpers (those functions are not in the request-path name set).
+#
+# Rejected:    bare `.unwrap()` , `.expect(..)` , or `panic!(..)` lexically
+#              inside one of the request-path functions: handle_client,
+#              serve_one, dispatch, send_and_relay, relay_to_client,
+#              connect_send_head, try_reused, read_response_head.
+#
+# Analysis     Scoping is by enclosing function *name*, not call-graph
+# limit:       reachability. A panic inside a differently named helper that the
+#              request path calls transitively is NOT caught. These names are the
+#              request-path boundary this codebase actually uses; the unit tests
+#              in http1.rs unwrap freely but live under other names, so they stay
+#              out of scope.
+# ============================================================================
+id: no-unwrap-on-request-path
+language: rust
+severity: error
+message: >-
+  Panic on the request path. Bare .unwrap()/.expect()/panic! inside a
+  serve/dispatch/relay function can crash the router on a single bad response or
+  client input. Use .ok()/.unwrap_or*()/`?` and return an HTTP error instead.
+note: >-
+  Replace with .ok(), .unwrap_or_else / .unwrap_or_default, or propagate with `?`
+  and map the error to a status. Startup code (main/run/build_state) may unwrap.
+rule:
+  any:
+    - pattern: $X.unwrap()
+    - pattern: $X.expect($$$)
+    - pattern: panic!($$$)
+  inside:
+    kind: function_item
+    stopBy: end
+    has:
+      field: name
+      regex: '^(handle_client|serve_one|dispatch|send_and_relay|relay_to_client|connect_send_head|try_reused|read_response_head)$'

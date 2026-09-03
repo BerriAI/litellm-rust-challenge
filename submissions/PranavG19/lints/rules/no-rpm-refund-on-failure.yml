@@ -1,0 +1,38 @@
+# ============================================================================
+# Rule:        no-rpm-refund-on-failure
+# Invariant:   RPM reservation is increment-first and never refunded. reserve()
+#              does `health.used += 1` before dispatch; a reserved slot stays
+#              consumed even if that dispatch later fails (record_failure never
+#              touches `used`). Refunding on failure reopens the window and lets
+#              a flapping upstream be hammered past its configured RPM.
+#
+#              (Verified unchanged for the hand-rolled stack: `used` is now a
+#              plain u32 field on Health, guarded by the per-deployment std
+#              Mutex: reserve does `used += 1`, the window roll does `used = 0`,
+#              and nothing decrements it. Patterns still fit; the fetch_sub arm
+#              defensively covers a future atomic-counter refactor.)
+#
+# Accepted:    used += 1 (reserve) ; used = 0 (window reset) ; reading `used`.
+#
+# Rejected:    Any decrement of the RPM counter: used -= 1 ,
+#              used.fetch_sub(..).
+#
+# Analysis     Matches the `used` field by name on a decrement/fetch_sub form.
+# limit:       A refund written through an aliased binding or a helper that
+#              hides the field name would not be caught. The counter's canonical
+#              name is `used`, so direct refunds are covered.
+# ============================================================================
+id: no-rpm-refund-on-failure
+language: rust
+severity: error
+message: >-
+  The RPM `used` counter is being decremented (refunded). Reservation must be
+  increment-first with no refund on failure, or a flapping upstream can be
+  driven past its configured RPM.
+note: >-
+  Do not decrement `used`. Leave the reserved slot consumed; it is reclaimed
+  naturally when the 60s window rolls over (used = 0).
+rule:
+  any:
+    - pattern: $H.used -= $N
+    - pattern: $H.used.fetch_sub($$$)

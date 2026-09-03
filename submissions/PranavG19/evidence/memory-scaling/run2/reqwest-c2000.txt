@@ -1,0 +1,45 @@
+### bin=/work/submissions/PranavG19/reference/reqwest-core/target/release/router-reqwest conc=2000 warmup=200 requests=500 pid=3360
+PHASE 1 PASS: soak completed 2000 streams at 2000 concurrency; peak RSS 80524 KiB
+{
+  "phase1_soak_requests": 2000,
+  "phase1_soak_concurrency": 2000,
+  "phase1_complete": true,
+  "phase1_peak_rss_kb": 80524,
+  "phase2_requests": 500,
+  "phase2_concurrency": 32,
+  "warmup": 200,
+  "profile": "harness/profiles/hotpath.json",
+  "router_ttft_us": {
+    "p50": 2008.007,
+    "p95": 3379.716,
+    "p99": 3890.2509999999997
+  },
+  "direct_ttft_us": {
+    "p50": 3202.9860000000003,
+    "p95": 4779.374000000001,
+    "p99": 5300.4310000000005
+  },
+  "added_overhead_us": {
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0
+  },
+  "throughput_rps": 12988.35432978741,
+  "memory_cap_kb": 65536,
+  "disqualified": true,
+  "score_us": 0.0
+}
+
++------------------------+----------------+
+| metric                 | value          |
++------------------------+----------------+
+| phase-2 router p50/p99 µs | 2008.01/3890.25 |
+| phase-2 direct p50 µs      |        3202.99 |
+| overhead p50/p99 µs        |   0.00/  0.00 |
+| throughput req/s           |        12988.4 |
+| phase-1 peak RSS / cap KiB |  80524/ 65536 |
++------------------------+----------------+
+SCORE 0.00 µs (0.7*p99 + 0.3*p50)
+Error: DISQUALIFIED: peak RSS 80524 KiB exceeds the 65536 KiB cap
+BENCH_EXIT=1
+VmHWM:	   79744 kB

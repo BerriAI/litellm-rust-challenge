@@ -1,0 +1,62 @@
+# ============================================================================
+# Rule:        no-double-json-parse
+# Invariant:   The request body is deserialized exactly once, into the small
+#              `Meta` struct, to read `model`/`stream` for routing, and the
+#              original bytes are then forwarded verbatim. Parsing the body a
+#              second time doubles per-request CPU and allocation on the hot
+#              path (the baseline's bug).
+#
+#              (Re-pointed for the hand-rolled stack: the single parse now lives
+#              in `serve_one` as `serde_json::from_slice(body)`, note it takes
+#              the `body` slice directly, no `&`, and the raw `inbuf` bytes are
+#              spliced into the outbound request unchanged, never re-parsed.)
+#
+# Accepted:    A single serde_json::from_slice(body) in serve_one; the raw body
+#              bytes are then forwarded (build_request copies inbuf verbatim).
+#
+# Rejected:    A second serde_json::from_slice(...) that textually follows a
+#              first one inside `serve_one`.
+#
+# Analysis     Detects a *second* parse that follows a first within the same
+# limit:       function (relational `follows`, stopBy: end). It counts textual
+#              parse statements, not runtime parses: two parses on mutually
+#              exclusive branches would still be flagged, and a re-parse hidden
+#              in a helper would not. The from_slice argument is matched as a
+#              single expression, so both `from_slice(body)` and
+#              `from_slice(&body)` forms are covered. One parse is left silent.
+# ============================================================================
+id: no-double-json-parse
+language: rust
+severity: error
+message: >-
+  The request body is parsed more than once. serde_json::from_slice appears
+  twice on the serve path; parse once into Meta (model/stream) and splice the
+  original body bytes into the outbound request unchanged.
+note: >-
+  Deserialize the body a single time into Meta, then forward the untouched body
+  bytes via build_request. Do not re-parse the body downstream.
+rule:
+  # Match the whole `let ... = serde_json::from_slice(body)...;` STATEMENT so the
+  # two parses are siblings in the serve block; `follows` then sees a preceding
+  # parse statement. Matching the call node directly would fail: its siblings
+  # live inside its own `let`, not across statements.
+  kind: let_declaration
+  has:
+    stopBy: end
+    any:
+      - pattern: serde_json::from_slice($B)
+      - pattern: serde_json::from_slice::<$T>($B)
+  inside:
+    kind: function_item
+    stopBy: end
+    has:
+      field: name
+      regex: '^serve_one$'
+  follows:
+    stopBy: end
+    kind: let_declaration
+    has:
+      stopBy: end
+      any:
+        - pattern: serde_json::from_slice($B2)
+        - pattern: serde_json::from_slice::<$T2>($B2)

@@ -1,0 +1,83 @@
+============================================================
+ reproduce.sh: memory comparison, custom HTTP/1 vs reqwest
+============================================================
+repo root      : /work
+headline soak  : 5000 streams at 5000 concurrency
+memory cap     : 65536 KiB (64 MiB)
+fd limit       : 65536
+rustc          : rustc 1.97.0 (2d8144b78 2026-07-07)
+host           : Linux 6.8.0-117-generic aarch64
+logs           : /tmp/reproduce-4186
+
+raw metric     : VmHWM from /proc/<router-pid>/status, sampled every 25 ms
+                 by harness/src/bench.rs during the soak.
+                 Caveat, stated because it shows up in the numbers: Linux
+                 reports VmHWM as max(stored hiwater_rss, current RSS) and
+                 hiwater_rss is only synced on mmap/munmap, so a single
+                 read taken after the soak can land slightly BELOW the
+                 sampled peak. Like bench, we take max(sampled, post-run).
+
+============================================================
+ SOAK: submitted, 5000 streams at 5000 concurrency
+   binary: submissions/PranavG19/target/release/router
+============================================================
+$ ./target/release/mock-upstream --port 9101 --profile harness/profiles/hotpath.json --name primary &
+$ ./target/release/mock-upstream --port 9102 --profile harness/profiles/hotpath.json --name secondary &
+$ submissions/PranavG19/target/release/router --config baseline/deployments.json --port 8080 &
+$ ./target/release/bench --router http://127.0.0.1:8080 --upstream http://127.0.0.1:9101 \
+    --soak-upstreams http://127.0.0.1:9101,http://127.0.0.1:9102 \
+    --soak-concurrency 5000 --warmup 200 --requests 500 --router-pid 4229
+
+PHASE 1 PASS: soak completed 5000 streams at 5000 concurrency; peak RSS 39544 KiB
+  BENCH_EXIT=0
+  VmHWM (read from /proc/4229/status after the run): 38912 KiB
+  full bench output: /tmp/reproduce-4186/submitted.log
+
+============================================================
+ SOAK: reference, 5000 streams at 5000 concurrency
+   binary: submissions/PranavG19/reference/reqwest-core/target/release/router-reqwest
+============================================================
+$ ./target/release/mock-upstream --port 9101 --profile harness/profiles/hotpath.json --name primary &
+$ ./target/release/mock-upstream --port 9102 --profile harness/profiles/hotpath.json --name secondary &
+$ submissions/PranavG19/reference/reqwest-core/target/release/router-reqwest --config baseline/deployments.json --port 8080 &
+$ ./target/release/bench --router http://127.0.0.1:8080 --upstream http://127.0.0.1:9101 \
+    --soak-upstreams http://127.0.0.1:9101,http://127.0.0.1:9102 \
+    --soak-concurrency 5000 --warmup 200 --requests 500 --router-pid 4280
+
+PHASE 1 PASS: soak completed 5000 streams at 5000 concurrency; peak RSS 193104 KiB
+Error: DISQUALIFIED: peak RSS 193104 KiB exceeds the 65536 KiB cap
+  BENCH_EXIT=1
+  VmHWM (read from /proc/4280/status after the run): 192512 KiB
+  full bench output: /tmp/reproduce-4186/reference.log
+
+================================================================================
+ VERDICT: soak: 5000 streams at 5000 concurrency, cap 65536 KiB
+================================================================================
+                                 | SUBMITTED (custom HTTP/1)    | REFERENCE (axum + reqwest)  
+---------------------------------+------------------------------+-----------------------------
+binary                           | target/release/router        | router-reqwest              
+phase-1 sampled peak RSS (KiB)   | 39544                        | 193104                      
+VmHWM after run (KiB)            | 38912                        | 192512                      
+PEAK = max of the two (KiB)      | 39544                        | 193104                      
+peak vs 64.0 MiB cap (MiB)       | 38.6                         | 188.6                       
+bench exit code                  | 0                            | 1                           
+VERDICT                          | PASS                         | DISQUALIFIED                
+================================================================================
+reference / submitted peak memory ratio: 4.88x
+raw logs: /tmp/reproduce-4186
+
+================================================================================
+ SCALING SWEEP: peak KiB vs soak concurrency (this takes a few minutes)
+================================================================================
+   streams |  submitted KiB verdict       |  reference KiB verdict      
+-----------+------------------------------+-----------------------------
+       100 |           4820 PASS          |          10384 PASS         
+       500 |           7168 PASS          |          24580 PASS         
+      1000 |          10636 PASS          |          43424 PASS         
+      2000 |          17872 PASS          |          81584 DISQUALIFIED 
+      5000 |          39540 PASS          |         188144 DISQUALIFIED 
+================================================================================
+Committed evidence for this sweep (3 replicates):
+  submissions/PranavG19/evidence/memory-scaling/
+
+RESULT: the SUBMITTED router is under the cap. Claim reproduced.
