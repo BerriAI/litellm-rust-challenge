@@ -1,0 +1,40 @@
+== DHAT summary ==
+cmd            : /build/release/router --config baseline/deployments.json --port 8080
+program points : 155
+TOTAL allocated: 2,534,221 bytes in 4,041 blocks (cumulative over whole run)
+
+== Top allocation sites by TOTAL bytes (cumulative) ==
+       bytes    blocks      avg  site
+   1,310,720       320    4,096  0x1A614B: router::proxy::handle_client::{closure#0} (proxy.rs:317)
+     491,520       320    1,536  0x1A4C37: new<tokio::runtime::task::core::Cell<router::proxy::handle_client::{async_fn_env#0}, alloc::sync::Arc<tokio::runtime::scheduler::multi_threa
+     163,840       320      512  0x1A612F: router::proxy::handle_client::{closure#0} (proxy.rs:316)
+     136,720       390      350  0x17404B: router::http1::build_client_head (http1.rs:483)
+      91,166       260      350  0x17404B: router::http1::build_client_head (http1.rs:483)
+      81,920       320      256  0x1A476F: router::run::{closure#0} (main.rs:62)
+      81,920       320      256  0x1A6163: router::proxy::handle_client::{closure#0} (proxy.rs:318)
+      62,208       243      256  0x1AC02F: router::proxy::connect_send_head::{closure#0} (proxy.rs:755)
+      16,384         1   16,384  0x1AE723: router::main (main.rs:44)
+      16,384         8    2,048  0x1AE723: router::main (main.rs:44)
+      11,264        44      256  0x1AC02F: router::proxy::connect_send_head::{closure#0} (proxy.rs:755)
+      10,496       164       64  0x1A91DF: router::proxy::write_all_flush::{closure#0} (proxy.rs:1013)
+       7,232       113       64  0x1A91DF: router::proxy::write_all_flush::{closure#0} (proxy.rs:1013)
+       6,240         1    6,240  0x1AE723: router::main (main.rs:44)
+       4,352       133       32  0x1A8B7B: drop_glue<router::proxy::Upstream> (library/core/src/ptr/mod.rs:825)
+
+== Top allocation sites by bytes live At t-gmax (peak) ==
+       bytes    blocks      avg  site
+      73,728        18    4,096  0x1A614B: router::proxy::handle_client::{closure#0} (proxy.rs:317)
+      27,648        18    1,536  0x1A4C37: new<tokio::runtime::task::core::Cell<router::proxy::handle_client::{async_fn_env#0}, alloc::sync::Arc<tokio::runtime::scheduler::multi_threa
+      16,384         1   16,384  0x1AE723: router::main (main.rs:44)
+      16,384         8    2,048  0x1AE723: router::main (main.rs:44)
+       9,216        18      512  0x1A612F: router::proxy::handle_client::{closure#0} (proxy.rs:316)
+       6,240         1    6,240  0x1AE723: router::main (main.rs:44)
+       4,608        18      256  0x1A476F: router::run::{closure#0} (main.rs:62)
+       4,608        18      256  0x1A6163: router::proxy::handle_client::{closure#0} (proxy.rs:318)
+       4,352        17      256  0x1AC02F: router::proxy::connect_send_head::{closure#0} (proxy.rs:755)
+       2,304         8      288  0x1AE723: router::main (main.rs:44)
+       2,048         8      256  0x1AE723: router::main (main.rs:44)
+       1,024         1    1,024  0x1AE723: router::main (main.rs:44)
+         960         8      120  0x1AE723: router::main (main.rs:44)
+         768         1      768  0x1AE723: router::main (main.rs:44)
+         576         8       72  0x1AE723: router::main (main.rs:44)

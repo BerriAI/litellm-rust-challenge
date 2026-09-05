@@ -1,0 +1,6 @@
+# ast-grep configuration for the router lint suite.
+# Registers the per-invariant detectors under rules/. Each rule file is a
+# single, self-documenting detector (one invariant per file), mirroring the
+# stella .oxlint-plugins layout. Run via `sh lints/run.sh`.
+ruleDirs:
+  - rules

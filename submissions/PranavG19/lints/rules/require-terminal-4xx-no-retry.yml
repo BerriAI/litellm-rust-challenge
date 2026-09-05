@@ -1,0 +1,59 @@
+# ============================================================================
+# Rule:        require-terminal-4xx-no-retry
+# Invariant:   A 4xx from an upstream is a final answer about THIS request (bad
+#              model, auth, malformed body). It must be forwarded to the client
+#              as-is: no failover to the next deployment, and no bump of the
+#              failure/cooldown counter (a 4xx is not the deployment's fault).
+#              Only 5xx / timeout / connection errors trigger failover.
+#
+#              (Re-pointed for the hand-rolled stack: the status is now a bare
+#              u16 classified by range in send_and_relay:
+#              `if (500..600).contains(&status) { record_failure; ServerError }`,
+#              `if (200..300).contains(&status) { record_success }`, and 4xx
+#              falls through to relay_to_client and RETURNS. There is no
+#              `.is_client_error()` call; the checkable mis-handling signature is
+#              a 4xx *range* branch that records failure or fails over.)
+#
+# Accepted:    The 4xx/3xx path is the fall-through after the 2xx/5xx range
+#              checks: it forwards via relay_to_client and returns Attempt::Final
+#              without touching record_failure or the failover loop. A
+#              `(500..600)` branch that records failure is correct and untouched.
+#
+# Rejected:    record_failure(..) or `continue` occurring inside an `if` whose
+#              condition is a client-error test: (400..500).contains(..),
+#              (400..=499).contains(..), or `.is_client_error()`.
+#
+# Analysis     STRUCTURAL HEURISTIC, not a proof. It keys on a client-error
+# limit:       *range* (or is_client_error) guard co-located with a
+#              failure/continue in the same `if`. A 4xx branch expressed some
+#              other way (e.g. `status < 500 && status >= 400`, or a stray
+#              default arm) is out of scope. It deliberately does NOT match the
+#              `(500..600)` server-error branch, which correctly records failure.
+#              The canonical safe core has no 4xx branch at all (4xx falls
+#              through and returns), so this rule is silent on correct code and
+#              fires on an added mishandling branch.
+# ============================================================================
+id: require-terminal-4xx-no-retry
+language: rust
+severity: error
+message: >-
+  A client-error (4xx) branch calls record_failure or continues the failover
+  loop. A 4xx is terminal for this request: forward it as-is, do not retry and
+  do not penalize the deployment. Only 5xx/timeout/connection errors fail over.
+note: >-
+  Let the 4xx/3xx status fall through to relay_to_client and return
+  Attempt::Final. Reserve record_failure and failover for the (500..600) range
+  and transport/timeout errors.
+rule:
+  any:
+    - pattern: $A.record_failure($$$)
+    - kind: continue_expression
+  inside:
+    kind: if_expression
+    stopBy: end
+    has:
+      stopBy: end
+      any:
+        - pattern: (400..500).contains($$$)
+        - pattern: (400..=499).contains($$$)
+        - pattern: $S.is_client_error()

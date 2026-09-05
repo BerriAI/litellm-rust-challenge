@@ -1,0 +1,46 @@
+# ============================================================================
+# Rule:        no-panic-on-config-untrusted
+# Invariant:   Config is untrusted input. Parsing an empty or malformed
+#              deployments file must produce a clean error (bail!/Result), never
+#              a panic from grabbing the "first" element of a possibly-empty
+#              collection. config.rs::Config::from_raw guards emptiness with
+#              `bail!` up front, then consumes `raw` with iterators.
+#
+#              (Verified unchanged for the hand-rolled stack: from_raw still
+#              starts with `if raw.is_empty() { bail!(..) }`, iterates with
+#              raw.iter().enumerate(), and only ever indexes deployments by a
+#              bounded loop variable, `deployments[index]`, never a literal
+#              `[0]` or `.first().unwrap()`.)
+#
+# Accepted:    The `if raw.is_empty() { bail!(..) }` guard; iterating with
+#              .iter()/.map()/.enumerate(); indexing by a bounded loop variable
+#              (deployments[index]).
+#
+# Rejected:    Unguarded first/last-element access on config-derived data:
+#              raw.first().unwrap() / raw.last().unwrap() /
+#              deployments.first().unwrap() / literal `raw[0]`, `deployments[0]`.
+#
+# Analysis     HEURISTIC. Targets the specific "assume non-empty" shapes
+# limit:       (.first().unwrap(), .last().unwrap(), [0] literal index). It does
+#              not prove a bail! guard dominates the access; it assumes the
+#              canonical guarded style. General panicking indexing by a computed
+#              index (bounded by len) is intentionally out of scope to stay
+#              silent on the correct core.
+# ============================================================================
+id: no-panic-on-config-untrusted
+language: rust
+severity: error
+message: >-
+  Unguarded first/last-element access on untrusted config. An empty config file
+  would panic here. Guard emptiness with `bail!` and return a Result instead of
+  assuming at least one deployment.
+note: >-
+  Keep the `if raw.is_empty() { bail!(...) }` guard and avoid .first().unwrap()
+  / [0] on config data; use fallible access that returns an error.
+rule:
+  any:
+    - pattern: $C.first().unwrap()
+    - pattern: $C.last().unwrap()
+    - pattern: $C.first().expect($$$)
+    - pattern: raw[0]
+    - pattern: deployments[0]

@@ -1,0 +1,74 @@
+# ============================================================================
+# Rule:        no-blocking-in-async
+# Invariant:   Async request-handling code must not block the Tokio worker
+#              thread. A blocking sleep, a blocking std::fs call, or a std Mutex
+#              guard held across an `.await` stalls the executor and can starve
+#              or deadlock every other in-flight request on that worker. The hot
+#              path uses tokio::time::sleep for backoff and confines every std
+#              Mutex guard to a synchronous helper (guard/reserve/pool_get/
+#              pool_put) whose critical section never awaits.
+#
+#              (Re-pointed for the hand-rolled stack: startup is exempt. `run`
+#              legitimately does one blocking `std::fs::read` of the config at
+#              boot, off the hot path, so the blocking-call arm excludes the
+#              `run`/`main` startup functions by name.)
+#
+# Accepted:    tokio::time::sleep(..).await ; a std Mutex guard confined to a
+#              synchronous helper or an inner scope that closes before any await;
+#              a single blocking std::fs read at startup (run/main).
+#
+# Rejected:    std::thread::sleep(..) or std::fs::<call>(..) inside an async fn
+#              that is NOT run/main; a `let guard = <expr>.lock()...` binding
+#              that is a same-block sibling of a later `.await` (guard held
+#              across the await point).
+#
+# Analysis     BEST-EFFORT STRUCTURAL CHECK. Blocking calls are matched by path
+# limit:       inside a non-startup async fn (a blocking call laundered through a
+#              sync helper called from async is not caught; startup fns run/main
+#              are exempt by name). The guard-across-await arm fires only when the
+#              lock binding and the await are siblings in the same block; a guard
+#              dropped in an inner scope before the await is intentionally NOT
+#              flagged, and guards moved into other functions or dropped via an
+#              explicit drop() are invisible to it.
+# ============================================================================
+id: no-blocking-in-async
+language: rust
+severity: error
+message: >-
+  Blocking work on an async task: std::thread::sleep, a blocking std::fs call,
+  or a std Mutex guard held across an .await. This stalls the Tokio worker. Use
+  tokio::time::sleep, confine the guard to a sync helper, or drop it before
+  awaiting. (Startup fns run/main may block once for the config read.)
+note: >-
+  Use tokio::time::sleep for backoff on the hot path; confine std Mutex guards to
+  a synchronous helper or an inner scope that ends before any await. Only the
+  startup path (run/main) may do a blocking std::fs read.
+rule:
+  any:
+    # --- blocking calls inside a NON-startup async fn ---
+    - all:
+        - any:
+            - pattern: std::thread::sleep($$$)
+            - pattern: std::fs::$F($$$)
+        - inside:
+            kind: function_item
+            stopBy: end
+            all:
+              - has:
+                  kind: function_modifiers
+                  regex: 'async'
+              - not:
+                  has:
+                    field: name
+                    regex: '^(run|main)$'
+    # --- std Mutex guard bound in the same block as a later await ---
+    - all:
+        - kind: let_declaration
+        - has:
+            stopBy: end
+            pattern: $M.lock()
+        - precedes:
+            stopBy: end
+            has:
+              stopBy: end
+              kind: await_expression

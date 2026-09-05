@@ -1,0 +1,99 @@
+==============================================================
+ demo.sh: SSE byte-exactness + 5,000-stream memory
+   submission: /work/submissions/PranavG19
+   repo root:  /work
+   scratch:    /tmp/pranavg19-demo
+==============================================================
+
++ ulimit -n 65536   (mandatory: 5,000 streams = >10,000 fds)
+fd limit now: 65536
+
++ cargo build --release --offline --manifest-path /work/submissions/PranavG19/Cargo.toml
+    Finished `release` profile [optimized] target(s) in 0.21s
+BUILD_ROUTER_EXIT=0
+
+harness binaries already present; skipping harness build
+
+==============================================================
+ PART A: streaming SSE relayed byte-for-byte (unknown event too)
+==============================================================
++ wrote demo config -> /tmp/pranavg19-demo/deployments-demo.json (routes model 'claude-sonnet' to the SSE mock)
++ python3 demo/sse_mock.py 9201 /tmp/pranavg19-demo/upstream-sent-body.bin   (streaming SSE upstream)
+sse_mock: listening on 127.0.0.1:9201; body=495 bytes -> /tmp/pranavg19-demo/upstream-sent-body.bin
++ /work/submissions/PranavG19/target/release/router --config /tmp/pranavg19-demo/deployments-demo.json --port 8080
+
++ python3 demo/sse_client.py 8080 '<streaming request>' /tmp/pranavg19-demo/client-received.raw
+  chunk#   t(ms)   +bytes   cumulative
+  ------   -----   ------   ----------
+       1       2      196          196
+       2     161      103          299
+       3     319      120          419
+       4     478      121          540
+       5     629       51          591
+sse_mock: served one streaming response, exiting
+
+  first byte at 2 ms; stream completed at 783 ms
+  -> first byte arrived well before completion: this was STREAMED, not buffered.
+SSE_CLIENT_EXIT=0
+
+---- response HEAD the client saw (router-rewritten) ----
+HTTP/1.1 200 OK
+Content-Type: text/event-stream
+Cache-Control: no-cache
+Connection: close
+
++ cmp upstream-sent body  vs  client-received body
+SSE_BYTE_EXACT_EXIT=0   -> client body is BYTE-IDENTICAL to what the upstream sent
+  upstream body: 495 bytes   client body: 495 bytes
+
++ grep for the deliberately-unknown event type in what the CLIENT received
+UNKNOWN_EVENT_FORWARDED_EXIT=0   -> the future/unknown event survived the relay:
+      event: some_future_event_2099
+
+==============================================================
+ PART B: 5,000-stream soak; peak VmHWM live, cap = 65,536 KiB
+==============================================================
++ target/release/mock-upstream --port 9101 (primary) / --port 9102 (secondary)
++ /work/submissions/PranavG19/target/release/router --config baseline/deployments.json --port 8080
+
++ ./target/release/bench --router ... --soak-concurrency 5000 --router-pid 1047
+    [live] VmRSS=  2972 KiB  VmHWM(peak)=  2972 KiB  cap=65536 KiB
+    [live] VmRSS= 16356 KiB  VmHWM(peak)= 16356 KiB  cap=65536 KiB
+    [live] VmRSS= 35424 KiB  VmHWM(peak)= 35196 KiB  cap=65536 KiB
+    [live] VmRSS= 36424 KiB  VmHWM(peak)= 36416 KiB  cap=65536 KiB
+    [live] VmRSS= 38064 KiB  VmHWM(peak)= 38064 KiB  cap=65536 KiB
+    [live] VmRSS= 38756 KiB  VmHWM(peak)= 38756 KiB  cap=65536 KiB
+    [live] VmRSS= 39496 KiB  VmHWM(peak)= 39496 KiB  cap=65536 KiB
+    [live] VmRSS= 39496 KiB  VmHWM(peak)= 39496 KiB  cap=65536 KiB
+    [live] VmRSS= 39532 KiB  VmHWM(peak)= 39528 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+    [live] VmRSS= 39548 KiB  VmHWM(peak)= 39548 KiB  cap=65536 KiB
+
+---- bench output (soak = 5,000 streams @ 5,000 concurrency) ----
+PHASE 1 PASS: soak completed 5000 streams at 5000 concurrency; peak RSS 39548 KiB
+| phase-1 peak RSS / cap KiB |  39548/ 65536 |
+SCORE 0.00 µs (0.7*p99 + 0.3*p50)
+----------------------------------------------------------------
+BENCH_EXIT=0
+VmHWM read directly from /proc/1047/status after the soak: 39548 KiB (cap 65536)
+  (bench's sampled phase-1 peak above is the authoritative number; a single
+   post-run VmHWM read can land slightly below it: Linux syncs hiwater_rss
+   on mmap/munmap, not on every read.)
+
+==============================================================
+ VERDICT
+==============================================================
+  [PASS] SSE body relayed byte-for-byte
+  [PASS] unknown/future event type forwarded verbatim
+  [PASS] streaming client completed (first byte before completion)
+  [PASS] 5,000-stream soak completed under the 64 MiB cap
+==============================================================
+ demo.sh: PASS

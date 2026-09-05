@@ -1,0 +1,53 @@
+# ============================================================================
+# REFERENCE CRATE: NOT THE SUBMISSION.
+#
+# This is the axum + reqwest/hyper router that the submission's memory claim is
+# measured *against*. It is contract-correct (it passed all 7 harness checks)
+# but is DISQUALIFIED at 5,000 concurrent streams by the per-connection buffer
+# law. It exists so a reviewer can reproduce the comparison instead of trusting
+# it. See ./README.md.
+#
+# The binary is deliberately named `router-reqwest`, never `router`, so it can
+# never be confused with the shipped router at ../../src.
+#
+# Standalone workspace: declaring `[workspace]` here keeps this crate entirely
+# out of the shipped crate's workspace, so `cargo {build,clippy,fmt,test}
+# --manifest-path submissions/PranavG19/Cargo.toml` never sees it.
+#
+# Dependency versions are the loose ranges the challenge root workspace uses
+# (`axum = "0.8"`, `reqwest = "0.12"`, ...) rather than the `=x.y.z` pins the
+# shipped crate uses. That is intentional: the shipped crate must build with
+# `--offline`, this reference crate may resolve from the network.
+# ============================================================================
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "litellm-router-reqwest-reference"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "router-reqwest"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+# Identical to the shipped crate's release profile so the memory comparison is
+# apples-to-apples (same opt-level, same LTO, same codegen-units, stripped).
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

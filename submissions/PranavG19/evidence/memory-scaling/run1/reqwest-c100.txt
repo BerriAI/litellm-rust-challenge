@@ -1,0 +1,44 @@
+### bin=/work/submissions/PranavG19/reference/reqwest-core/target/release/router-reqwest conc=100 warmup=200 requests=500 pid=2488
+PHASE 1 PASS: soak completed 100 streams at 100 concurrency; peak RSS 9028 KiB
+{
+  "phase1_soak_requests": 100,
+  "phase1_soak_concurrency": 100,
+  "phase1_complete": true,
+  "phase1_peak_rss_kb": 9028,
+  "phase2_requests": 500,
+  "phase2_concurrency": 32,
+  "warmup": 200,
+  "profile": "harness/profiles/hotpath.json",
+  "router_ttft_us": {
+    "p50": 2353.7490000000003,
+    "p95": 3324.648,
+    "p99": 3561.719
+  },
+  "direct_ttft_us": {
+    "p50": 1956.6779999999999,
+    "p95": 2599.807,
+    "p99": 2910.692
+  },
+  "added_overhead_us": {
+    "p50": 397.07100000000037,
+    "p95": 724.8410000000003,
+    "p99": 651.027
+  },
+  "throughput_rps": 11246.416751042909,
+  "memory_cap_kb": 65536,
+  "disqualified": false,
+  "score_us": 574.8402000000001
+}
+
++------------------------+----------------+
+| metric                 | value          |
++------------------------+----------------+
+| phase-2 router p50/p99 µs | 2353.75/3561.72 |
+| phase-2 direct p50 µs      |        1956.68 |
+| overhead p50/p99 µs        | 397.07/651.03 |
+| throughput req/s           |        11246.4 |
+| phase-1 peak RSS / cap KiB |   9028/ 65536 |
++------------------------+----------------+
+SCORE 574.84 µs (0.7*p99 + 0.3*p50)
+BENCH_EXIT=0
+VmHWM:	   10128 kB

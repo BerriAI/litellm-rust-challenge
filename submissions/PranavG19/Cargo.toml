@@ -1,0 +1,45 @@
+# Standalone workspace so this crate resolves independently of the challenge
+# root workspace. Versions are pinned to the crate sources cached in the bench
+# image so the build stays fully offline (`cargo build --release --offline`).
+#
+# This router uses a hand-rolled safe-Rust HTTP/1 splice proxy instead of
+# hyper/reqwest: a feasibility spike proved that holds 5,000 concurrent streams
+# at ~39 MiB VmHWM (vs reqwest's ~188 MiB), well under the 64 MiB cap.
+[workspace]
+members = ["."]
+resolver = "2"
+
+[package]
+name = "litellm-router-pranavg19"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "litellm_router_pranavg19"
+path = "src/lib.rs"
+
+[[bin]]
+name = "router"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "=1.0.104"
+clap = { version = "=4.6.6", features = ["derive"] }
+httparse = "=1.10.1"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.151"
+tokio = { version = "=1.53.1", features = ["net", "io-util", "rt", "rt-multi-thread", "time", "macros"] }
+
+# TLS for `https://` upstreams. Default features are off so we take exactly one
+# crypto backend (ring) and no logging/tracing: the plaintext path must not pay
+# for TLS, and provider selection must never be ambiguous. See src/tls.rs.
+rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
+webpki-roots = "=1.0.9"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

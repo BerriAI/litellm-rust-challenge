@@ -1,0 +1,57 @@
+# ============================================================================
+# Rule:        no-sse-reconstruction
+# Invariant:   The router is a byte-for-byte proxy of the upstream response.
+#              On the relay path it byte-splices the body straight through
+#              (Framing::feed + client.write_all(&rbuf[..n])); it must never
+#              parse-then-rebuild the SSE event stream. Hand-reconstructing SSE
+#              ("event: "/"data: " framing) or re-splitting the body on the
+#              "\n\n" event boundary risks reordering, dropped fields, and
+#              altered wire bytes the client depends on.
+#
+#              (Re-pointed for the hand-rolled HTTP/1 stack: streaming is now a
+#              raw byte splice in relay_to_client, not
+#              Body::from_stream(response.bytes_stream()). The rejected shapes,
+#              built SSE framing and \n\n splitting, are unchanged, but the rule
+#              is now scoped to the response-relay functions so it stays silent
+#              on unrelated SSE-shaped string data elsewhere, e.g. unit tests.)
+#
+# Accepted:    Splicing the raw body through unchanged: framing.feed(&rbuf[..n])
+#              then client.write_all(&rbuf[..feed.consumed]). Reading request
+#              fields, or writing framing HEADER names, is fine.
+#
+# Rejected:    Inside a response-relay function, a string literal that hand-
+#              builds SSE framing (contains "event: " or "data: "), or
+#              re-splitting the body into events via .split("\n\n").
+#
+# Analysis     Detects the textual signature of hand-rolled SSE framing on the
+# limit:       relay path, scoped by enclosing function name
+#              (relay_to_client / send_and_relay / build_client_head / forward).
+#              A reconstruction that avoids the literal "event: "/"data: "
+#              prefixes (building them from variables), or one hidden in a
+#              differently named helper, would slip past. Chosen because real
+#              reconstruction code always emits these ASCII field prefixes, and
+#              the byte-splice core never contains them on the relay path.
+# ============================================================================
+id: no-sse-reconstruction
+language: rust
+severity: error
+message: >-
+  SSE stream is being reconstructed on the relay path (hand-built
+  "event:"/"data:" framing or a split on the "\n\n" event boundary). Byte-splice
+  the upstream body verbatim (framing.feed then client.write_all) so ordering
+  and wire framing are preserved exactly; never parse and re-emit the protocol.
+note: >-
+  Forward the upstream body byte-for-byte through the relay loop. Do not build
+  "event: "/"data: " frames or split on "\n\n"; the client depends on the exact
+  upstream bytes and their ordering.
+rule:
+  any:
+    - kind: string_literal
+      regex: '(data: |event: )'
+    - pattern: $S.split("\n\n")
+  inside:
+    kind: function_item
+    stopBy: end
+    has:
+      field: name
+      regex: '^(relay_to_client|send_and_relay|build_client_head|forward)$'
